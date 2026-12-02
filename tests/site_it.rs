@@ -93,7 +93,16 @@ impl World {
         if let Some(l) = lang {
             query.insert("lang".into(), json!(l));
         }
-        let req = SiteRequest { tenant, user: None, method: "GET".into(), path: format!("/_site{path}"), query, headers, body: vec![], client_ip: "203.0.113.7".into() };
+        let req = SiteRequest {
+            tenant,
+            user: None,
+            method: "GET".into(),
+            path: format!("/_site{path}"),
+            query,
+            headers,
+            body: vec![],
+            client_ip: "203.0.113.7".into(),
+        };
         let r = self.site.handle(&self.k, req).await?;
         Ok((r.status, r.headers, String::from_utf8(r.body).unwrap()))
     }
@@ -679,9 +688,15 @@ async fn lang_query_redirects_to_translation_and_unknown_is_ignored(w: &World) {
         assert!(status == 200 && !headers.iter().any(|(k, _)| k == "location") && html.contains("english home"), "{odd}: {status} {headers:?}");
     }
     // An unpublished translation is not a target.
-    w.k.run_action(&ws.editor, "WebPage", uid(&w.find(&ws.editor, "WebPage", &[ferrum_kernel::Filter::eq("slug", "marhaba")], None, 1).await.unwrap()[0]["id"]), "unpublish", Value::Null)
-        .await
-        .unwrap();
+    w.k.run_action(
+        &ws.editor,
+        "WebPage",
+        uid(&w.find(&ws.editor, "WebPage", &[ferrum_kernel::Filter::eq("slug", "marhaba")], None, 1).await.unwrap()[0]["id"]),
+        "unpublish",
+        Value::Null,
+    )
+    .await
+    .unwrap();
     assert_eq!(w.get_for(ws.tenant, "/welcome", "en", Some("ar")).await.unwrap().0, 200);
 }
 
@@ -714,13 +729,15 @@ async fn embed_script_only_with_form_block_and_frame_prefers_the_portal_host(w: 
     let ws = w.workspace("embedy", true).await;
     let mut tx = w.k.db.system_tx().await.unwrap();
     for (host, target) in [("erp.embedy.test", "shell"), ("forms.embedy.test", "portal")] {
-        sqlx::query("insert into tenant_host (host, tenant_id, kind, target, is_primary, verify_token, verified_at) values ($1, $2, 'custom', $3, true, 'x', now())")
-            .bind(host)
-            .bind(ws.tenant)
-            .bind(target)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
+        sqlx::query(
+            "insert into tenant_host (host, tenant_id, kind, target, is_primary, verify_token, verified_at) values ($1, $2, 'custom', $3, true, 'x', now())",
+        )
+        .bind(host)
+        .bind(ws.tenant)
+        .bind(target)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     }
     tx.commit().await.unwrap();
     w.k.insert(&ws.admin, "Form", obj(json!({"title": "Contact", "slug": "contact", "status": "Published", "access": "Public"}))).await.unwrap();
