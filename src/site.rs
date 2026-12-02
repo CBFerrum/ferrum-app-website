@@ -54,10 +54,49 @@ impl Site for WebsiteSite {
         let agent = req.headers.get("user-agent").and_then(Value::as_str).unwrap_or_default();
         let ctx = Ctx::system(req.tenant, k.registry.schema(req.tenant).await?);
         let mut tx = k.db.tenant_tx(req.tenant).await?;
-        let out = page(k, &ctx, &mut tx, rest.trim_matches('/'), &origin, !crawler(agent)).await;
+        // The languages the visitor asked for (the platform's header, never the caller's) and an explicit `?lang=`.
+        let asked: Vec<String> = req
+            .headers
+            .get("x-ferrum-languages")
+            .and_then(Value::as_str)
+            .map(|h| h.split(',').map(str::trim).filter(|c| ferrum_kernel::lang::valid_code(c)).map(str::to_lowercase).collect())
+            .unwrap_or_default();
+        let wants = req.query.get("lang").and_then(Value::as_str).map(str::to_lowercase).filter(|c| ferrum_kernel::lang::valid_code(c));
+        let visitor = Visitor { asked, wants };
+        let out = page(k, &ctx, &mut tx, rest.trim_matches('/'), &origin, !crawler(agent), &visitor).await;
         tx.commit().await?;
         out
     }
+}
+
+/// What a visitor asked for: the languages their browser prefers, in order, and a `?lang=` of the address.
+struct Visitor {
+    asked: Vec<String>,
+    wants: Option<String>,
+}
+
+/// The site's fixed words in the languages it has them in (`assets/words`); a language it lacks reads English.
+static WORDS: std::sync::LazyLock<std::collections::HashMap<&'static str, Value>> = std::sync::LazyLock::new(|| {
+    [("en", include_str!("../assets/words/en.json")), ("ar", include_str!("../assets/words/ar.json")), ("hi", include_str!("../assets/words/hi.json"))]
+        .into_iter()
+        .map(|(l, j)| (l, serde_json::from_str(j).expect("a words file is JSON")))
+        .collect()
+});
+
+fn word(lang: &str, key: &str) -> String {
+    let base = lang.split('-').next().unwrap_or_default().to_ascii_lowercase();
+    [base.as_str(), "en"].iter().find_map(|l| WORDS.get(l).and_then(|w| w.get(key)).and_then(Value::as_str)).unwrap_or_default().to_string()
+}
+
+/// The page to show for `chosen`: `p` when it is in that language, else its translation in it (a page of its group
+/// that is published), else `p`. `all`: every published page that is not a template.
+fn in_language<'a>(p: &'a Doc, all: &'a [Doc], chosen: &str) -> &'a Doc {
+    let root = id(p, "translation_of").or_else(|| id(p, "id"));
+    let same = |d: &Doc| s(d, "language").is_some_and(|l| l.eq_ignore_ascii_case(chosen));
+    if same(p) {
+        return p;
+    }
+    all.iter().find(|d| same(d) && root.is_some() && (id(d, "id") == root || id(d, "translation_of") == root)).unwrap_or(p)
 }
 
 /// A crawler or a link preview (`User-Agent` naming itself so): served, never counted.
@@ -80,8 +119,9 @@ async fn preview(k: &Kernel, req: &SiteRequest, id: &str) -> Result<SiteResponse
     let mut tx = k.db.tenant_tx(user.tenant).await?;
     let ws = workspace(&mut tx, user.tenant).await?;
     // In the editor the form's page is on the editor's own address.
-    let form_base = ctx.schema.entity("Form").map(|_| String::new());
-    let body = format!("{}{}", markdown(s(&page, "body").unwrap_or_default()), blocks(k, &ctx, &mut tx, &ws, &page, form_base).await?);
+    let frames = ctx.schema.entity("Form").map(|_| Frames { base: String::new(), lang: None });
+    let lang = s(&page, "language").filter(|l| ferrum_kernel::tenant::valid_language(l)).unwrap_or(&ws.language).to_string();
+    let body = format!("{}{}", markdown(s(&page, "body").unwrap_or_default()), blocks(k, &ctx, &mut tx, &ws, &page, frames, &lang).await?);
     tx.commit().await?;
     let mut r = SiteResponse::json(200, &json!({"title": s(&page, "title"), "html": body}));
     r.headers.push(("cache-control".into(), "no-store".into()));
@@ -118,6 +158,8 @@ struct Info {
     footer: String,
     menu: Vec<Item>,
     layout: String,
+    /// The language of the site's fixed words for this visitor.
+    chosen: String,
     brand: Option<PublicBrand>,
     /// The version of the site's own stylesheet when it has one (the settings record's).
     own_css: Option<i64>,
@@ -131,10 +173,11 @@ async fn settings(k: &Kernel, ctx: &Ctx, tx: &mut Tx) -> Result<Doc> {
     }
 }
 
-async fn info(k: &Kernel, ctx: &Ctx, tx: &mut Tx, origin: &str) -> Result<Info> {
+/// `chosen`: the language the site speaks to this visitor (menu entries show their translation in it, `all` being the
+/// published pages to find it among, and the fixed words follow it).
+async fn info(k: &Kernel, ctx: &Ctx, tx: &mut Tx, origin: &str, ws: Workspace, chosen: &str, all: &[Doc]) -> Result<Info> {
     let settings = settings(k, ctx, tx).await?;
-    let text = |f: &str, default: &str| s(&settings, f).unwrap_or(default).to_string();
-    let ws = workspace(tx, ctx.tenant).await?;
+    let text = |f: &str, default: &str| s(&settings, f).filter(|t| !t.trim().is_empty()).unwrap_or(default).to_string();
     let pages: Vec<Doc> = k
         .find_tx(ctx, tx, "WebPage", &[Filter::eq("status", "Published"), Filter::eq("in_menu", true)], Some("menu_order asc"), 200)
         .await?
@@ -145,8 +188,9 @@ async fn info(k: &Kernel, ctx: &Ctx, tx: &mut Tx, origin: &str) -> Result<Info> 
     let order = |p: &Doc| (p.get("menu_order").and_then(Value::as_i64).unwrap_or(100), s(p, "title").unwrap_or_default().to_lowercase());
     let mut top: Vec<(i64, String, Item, Option<Uuid>)> = Vec::new();
     for p in pages.iter().filter(|p| id(p, "menu_parent").is_none()) {
-        let (Some(slug), Some(title)) = (s(p, "slug"), s(p, "title")) else { continue };
         let (n, key) = order(p);
+        let shown = in_language(p, all, chosen);
+        let (Some(slug), Some(title)) = (s(shown, "slug"), s(shown, "title")) else { continue };
         top.push((n, key, Item { href: format!("/{slug}"), label: title.to_string(), under: vec![] }, id(p, "id")));
     }
     for link in rows(&settings, "menu_links") {
@@ -161,7 +205,8 @@ async fn info(k: &Kernel, ctx: &Ctx, tx: &mut Tx, origin: &str) -> Result<Info> 
     for p in under {
         // Only under a page the menu shows: a page under one taken back is not shown.
         let parent = id(p, "menu_parent");
-        if let (Some(t), Some(slug), Some(title)) = (top.iter_mut().find(|t| t.3.is_some() && t.3 == parent), s(p, "slug"), s(p, "title")) {
+        let shown = in_language(p, all, chosen);
+        if let (Some(t), Some(slug), Some(title)) = (top.iter_mut().find(|t| t.3.is_some() && t.3 == parent), s(shown, "slug"), s(shown, "title")) {
             t.2.under.push((format!("/{slug}"), title.to_string()));
         }
     }
@@ -186,7 +231,8 @@ async fn info(k: &Kernel, ctx: &Ctx, tx: &mut Tx, origin: &str) -> Result<Info> 
     Ok(Info {
         title: s(&settings, "site_title").map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&ws.name).to_string(),
         tagline: text("tagline", ""),
-        blog: text("blog_title", "Blog"),
+        blog: text("blog_title", &word(chosen, "blog")),
+        chosen: chosen.to_string(),
         footer: text("footer", ""),
         menu,
         layout: match s(&settings, "layout") {
@@ -210,7 +256,7 @@ async fn published(k: &Kernel, ctx: &Ctx, tx: &mut Tx, filter: Filter) -> Result
     }
 }
 
-async fn page(k: &Kernel, ctx: &Ctx, tx: &mut Tx, path: &str, origin: &str, count: bool) -> Result<SiteResponse> {
+async fn page(k: &Kernel, ctx: &Ctx, tx: &mut Tx, path: &str, origin: &str, count: bool, visitor: &Visitor) -> Result<SiteResponse> {
     match path {
         "assets/site.css" => {
             let mut r = SiteResponse::text(200, "text/css; charset=utf-8", CSS);
@@ -243,9 +289,27 @@ async fn page(k: &Kernel, ctx: &Ctx, tx: &mut Tx, path: &str, origin: &str, coun
         }
         _ => {}
     }
+    let ws = workspace(tx, ctx.tenant).await?;
+    // Every published page that is not a template: where translations are found and which languages the site offers.
+    let mut all = k.find_tx(ctx, tx, "WebPage", &[Filter::eq("status", "Published")], None, 1000).await?;
+    all.retain(|p| !b(p, "is_template"));
+    let mut offered = vec![ws.language.clone()];
+    for l in all.iter().filter_map(|p| s(p, "language").filter(|l| ferrum_kernel::tenant::valid_language(l))) {
+        if !offered.iter().any(|o| o.eq_ignore_ascii_case(l)) {
+            offered.push(l.to_string());
+        }
+    }
+    let visit_lang = ferrum_kernel::lang::choose(&offered, &visitor.asked);
     let doc = match path {
         "" => match k.find_tx(ctx, tx, "WebsiteSettings", &[], None, 1).await?.into_iter().next().and_then(|d| id(&d, "home_page")) {
-            Some(home) => published(k, ctx, tx, Filter::eq("id", home.to_string())).await?,
+            Some(home) => match published(k, ctx, tx, Filter::eq("id", home.to_string())).await? {
+                // The home page in the visitor's language when it has been translated into it.
+                Some(h) => match id(in_language(&h, &all, &visit_lang), "id").filter(|t| Some(*t) != id(&h, "id")) {
+                    Some(t) => published(k, ctx, tx, Filter::eq("id", t.to_string())).await?.or(Some(h)),
+                    None => Some(h),
+                },
+                None => None,
+            },
             None => None,
         },
         "blog" => None,
@@ -255,7 +319,21 @@ async fn page(k: &Kernel, ctx: &Ctx, tx: &mut Tx, path: &str, origin: &str, coun
         },
         _ => return redirect(k, ctx, tx, path).await,
     };
-    let site = info(k, ctx, tx, origin).await?;
+    // `?lang=` on a page that has been translated into it: that translation, else the page as it is.
+    if let (Some(p), Some(want)) = (&doc, &visitor.wants) {
+        let to = in_language(p, &all, want);
+        if id(to, "id") != id(p, "id")
+            && let Some(slug) = s(to, "slug").filter(|sl| slugify(sl) == *sl)
+        {
+            let mut r = SiteResponse::text(302, "text/plain; charset=utf-8", "");
+            r.headers.push(("location".into(), format!("/{slug}")));
+            r.headers.push(("cache-control".into(), "no-store".into()));
+            return Ok(r);
+        }
+    }
+    // The language of the page's own words, else the visitor's.
+    let chosen = doc.as_ref().and_then(|p| s(p, "language").filter(|l| ferrum_kernel::tenant::valid_language(l))).map(str::to_string).unwrap_or(visit_lang);
+    let site = info(k, ctx, tx, origin, ws, &chosen, &all).await?;
     let scheme = if origin.starts_with("http://") { "http" } else { "https" };
     let served = match &doc {
         Some(p) => format!("/{}", s(p, "slug").unwrap_or_default()),
@@ -272,21 +350,18 @@ async fn page(k: &Kernel, ctx: &Ctx, tx: &mut Tx, path: &str, origin: &str, coun
                 })
                 .flatten()
                 .unwrap_or_default();
-            let form_base = form_base(k, ctx, scheme).await?;
-            let main = format!(
-                "<article><h1>{}</h1>{when}{}{}</article>",
-                esc(title),
-                markdown(s(&p, "body").unwrap_or_default()),
-                blocks(k, ctx, tx, &site.ws, &p, form_base).await?
-            );
+            let frames = form_base(k, ctx, scheme).await?.map(|base| Frames { base, lang: Some(chosen.clone()) });
+            let drawn = blocks(k, ctx, tx, &site.ws, &p, frames, &chosen).await?;
+            let main = format!("<article><h1>{}</h1>{when}{}{drawn}</article>", esc(title), markdown(s(&p, "body").unwrap_or_default()));
             let meta = meta_of(k, ctx, tx, &site, origin, &served, &p).await?;
-            layout(&site, origin, &meta, &main)
+            // The platform's helper that sizes the frames: only where a frame is drawn, from the site's own address.
+            layout(&site, origin, &meta, &main, drawn.contains(r#"<iframe class="form-frame""#))
         }
         None => {
             let posts = latest(k, ctx, tx, POSTS).await?;
             let (heading, description) = if path == "blog" { (site.blog.clone(), site.tagline.clone()) } else { (site.title.clone(), site.tagline.clone()) };
-            let meta = Meta { path: served.clone(), title: heading.clone(), description, lang: site.ws.language.clone(), ..Meta::default() };
-            layout(&site, origin, &meta, &format!("<h1>{}</h1>{}", esc(&heading), post_list(&posts)))
+            let meta = Meta { path: served.clone(), title: heading.clone(), description, lang: chosen.clone(), ..Meta::default() };
+            layout(&site, origin, &meta, &format!("<h1>{}</h1>{}", esc(&heading), post_list(&posts, &chosen)), false)
         }
     };
     if count {
@@ -302,7 +377,10 @@ async fn page(k: &Kernel, ctx: &Ctx, tx: &mut Tx, path: &str, origin: &str, coun
         .execute(&mut **tx)
         .await?;
     }
-    Ok(SiteResponse::text(200, "text/html; charset=utf-8", html))
+    let mut r = SiteResponse::text(200, "text/html; charset=utf-8", html);
+    // The menu and the home page follow the visitor's languages.
+    r.headers.push(("vary".into(), "accept-language".into()));
+    Ok(r)
 }
 
 /// An address no page has: the redirect from it (permanent 301 or for now 302), once, never followed further here;
@@ -330,7 +408,7 @@ async fn latest(k: &Kernel, ctx: &Ctx, tx: &mut Tx, n: u32) -> Result<Vec<Doc>> 
     Ok(posts)
 }
 
-fn post_list(posts: &[Doc]) -> String {
+fn post_list(posts: &[Doc], lang: &str) -> String {
     let items: String = posts
         .iter()
         .map(|p| {
@@ -344,21 +422,34 @@ fn post_list(posts: &[Doc]) -> String {
             )
         })
         .collect();
-    if items.is_empty() { r#"<p class="muted">Nothing here yet.</p>"#.to_string() } else { format!(r#"<ul class="posts">{items}</ul>"#) }
+    if items.is_empty() { format!(r#"<p class="muted">{}</p>"#, esc(&word(lang, "nothing"))) } else { format!(r#"<ul class="posts">{items}</ul>"#) }
 }
 
-/// Where a Form block's frame takes the form from: the workspace's main staff address, which every public page is on
-/// and which lets the workspace's own addresses frame it (BD-80). `None`: Forms is not installed, or no address.
+/// Where a Form block's frame takes the form from: the workspace's portal address, else its main staff address; both
+/// carry the public pages and let the workspace's own addresses frame them (BD-80). `None`: Forms is not installed, or
+/// the workspace has no such address.
 async fn form_base(k: &Kernel, ctx: &Ctx, scheme: &str) -> Result<Option<String>> {
     if ctx.schema.entity("Form").is_none() {
         return Ok(None);
     }
-    Ok(k.serving_hosts(ctx.tenant, "shell").await?.into_iter().next().map(|h| format!("{scheme}://{h}")))
+    for target in ["portal", "shell"] {
+        if let Some(h) = k.serving_hosts(ctx.tenant, target).await?.into_iter().next() {
+            return Ok(Some(format!("{scheme}://{h}")));
+        }
+    }
+    Ok(None)
 }
 
-/// A page's blocks, in order. `form_base`: where a Form block's frame points (`Some("")`: the same address, the
-/// editor's preview; `None`: Form blocks draw nothing).
-pub(crate) async fn blocks(k: &Kernel, ctx: &Ctx, tx: &mut Tx, ws: &Workspace, page: &Doc, form_base: Option<String>) -> Result<String> {
+/// Where a Form block's frame points: the address its pages are on (empty: the same address, the editor's preview)
+/// and the language it is asked to speak.
+pub(crate) struct Frames {
+    pub base: String,
+    pub lang: Option<String>,
+}
+
+/// A page's blocks, in order. `frames`: where a Form block's frame points (`None`: Form blocks draw nothing); `lang`:
+/// the language of the fixed words in them.
+pub(crate) async fn blocks(k: &Kernel, ctx: &Ctx, tx: &mut Tx, ws: &Workspace, page: &Doc, frames: Option<Frames>, lang: &str) -> Result<String> {
     let mut out = String::new();
     for bl in rows(page, "blocks") {
         let heading = s(&bl, "heading").map(str::trim).filter(|h| !h.is_empty());
@@ -384,17 +475,17 @@ pub(crate) async fn blocks(k: &Kernel, ctx: &Ctx, tx: &mut Tx, ws: &Workspace, p
             },
             "Hero" => format!(r#"<section class="block block-hero">{h2}{text}{}{}</section>"#, image().unwrap_or_default(), button()),
             "Call to Action" => format!(r#"<section class="block block-cta">{h2}{text}{}</section>"#, button()),
-            "Form" => match (&form_base, s(&bl, "form").filter(|f| form_ok(f))) {
-                (Some(base), Some(form)) => format!(
+            "Form" => match (&frames, s(&bl, "form").filter(|f| form_ok(f))) {
+                (Some(Frames { base, lang }), Some(form)) => format!(
                     r#"<section class="block block-form">{h2}<iframe class="form-frame" src="{}" title="{}" loading="lazy" data-ferrum-embed></iframe></section>"#,
-                    esc(&format!("{base}/forms/f/{}/{form}?embed=1", ws.slug)),
+                    esc(&format!("{base}/forms/f/{}/{form}?embed=1{}", ws.slug, lang.as_deref().map(|l| format!("&lang={l}")).unwrap_or_default())),
                     esc(heading.unwrap_or(form))
                 ),
                 _ => String::new(),
             },
             "Latest Posts" => {
                 let n = bl.get("posts").and_then(Value::as_u64).unwrap_or(5).clamp(1, 20) as u32;
-                format!(r#"<section class="block block-posts">{h2}{}</section>"#, post_list(&latest(k, ctx, tx, n).await?))
+                format!(r#"<section class="block block-posts">{h2}{}</section>"#, post_list(&latest(k, ctx, tx, n).await?, lang))
             }
             _ => String::new(),
         };
@@ -448,7 +539,7 @@ async fn meta_of(k: &Kernel, ctx: &Ctx, tx: &mut Tx, site: &Info, origin: &str, 
     })
 }
 
-fn layout(site: &Info, origin: &str, m: &Meta, main: &str) -> String {
+fn layout(site: &Info, origin: &str, m: &Meta, main: &str, embed: bool) -> String {
     let shown = m.seo_title.as_deref().unwrap_or(&m.title);
     let full = if shown.is_empty() || shown == site.title { esc(&site.title) } else { format!("{} · {}", esc(shown), esc(&site.title)) };
     // What link previews read: the page's title and summary, the site's name, and its address.
@@ -508,11 +599,13 @@ fn layout(site: &Info, origin: &str, m: &Meta, main: &str) -> String {
     let links = if links.is_empty() { links } else { format!(r#"<ul class="links">{links}</ul>"#) };
     let dir = if ferrum_kernel::layout::rtl(&m.lang) { "rtl" } else { "ltr" };
     format!(
-        r##"<!doctype html><html lang="{lang}" dir="{dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{full}</title>{description}{robots}{canonical}{hreflang}{og}<link rel="stylesheet" href="/assets/site.css?v={v}">{brand_head}{own}</head><body class="layout-{layout}"><a class="skip" href="#main">Skip to content</a><header class="top"><a class="brand" href="/">{mark}</a>{tagline}<nav aria-label="Site"><ul>{menu}<li><a href="/blog">{blog}</a></li></ul></nav></header><main id="main">{main}</main><footer>{footer_text}{links}</footer></body></html>"##,
+        r##"<!doctype html><html lang="{lang}" dir="{dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{full}</title>{description}{robots}{canonical}{hreflang}{og}<link rel="stylesheet" href="/assets/site.css?v={v}">{brand_head}{own}</head><body class="layout-{layout}"><a class="skip" href="#main">{skip}</a><header class="top"><a class="brand" href="/">{mark}</a>{tagline}<nav aria-label="Site"><ul>{menu}<li><a href="/blog">{blog}</a></li></ul></nav></header><main id="main">{main}</main><footer>{footer_text}{links}</footer>{script}</body></html>"##,
         lang = esc(&m.lang),
         v = CSS.len(),
         layout = site.layout,
         blog = esc(&site.blog),
+        skip = esc(&word(&site.chosen, "skip")),
+        script = if embed { r#"<script src="/_shell/v1/embed.js" async></script>"# } else { "" },
     )
 }
 
