@@ -1,7 +1,7 @@
 package: website_dam
 version: 0.1.0
 label: Website and Digital Assets
-description: A page takes an approved picture from Digital Assets: the asset gets a web address that serves the approved version, and the use is recorded there.
+description: "A page takes an approved picture from Digital Assets: the asset gets a web address that serves the approved version, and the use is recorded there"
 depends: [website, dam]
 
 # DAM's operation it calls through the platform's gate (src/dam.rs), at the versions it was built for.
