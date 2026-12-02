@@ -16,6 +16,8 @@
 //! This app's own design; no code was copied (docs/PROVENANCE.md).
 
 mod css;
+mod dam;
+mod keys;
 mod pages;
 mod redirects;
 mod reports;
@@ -37,12 +39,24 @@ pub fn packages() -> std::result::Result<Vec<ferrum_meta::Package>, ferrum_meta:
 }
 
 /// Registers this app's document hooks and its public site.
+/// Call it inside the platform's registration of the app, `hooks.app("website", …)`: it takes its own vault handle
+/// there, which proves its calls of DAM (`keys.rs`).
 pub fn register(hooks: &mut HookRegistry) {
     hooks.register("WebPage", Arc::new(pages::PageHook));
     hooks.register("WebRedirect", Arc::new(redirects::RedirectHook));
     hooks.register("WebsiteSettings", Arc::new(pages::SettingsHook));
-    hooks.add_site("website", Arc::new(site::WebsiteSite));
+    let site: Arc<dyn ferrum_kernel::Site> = Arc::new(site::WebsiteSite);
+    keys::remember(&site, hooks.vault());
+    hooks.add_site("website", site);
+    // The connector with Digital Assets: only where Website and DAM are installed.
+    hooks.scoped(&[dam::PACKAGE.to_string()], |h| {
+        h.register("WebPage", Arc::new(dam::DamHook));
+    });
 }
+
+/// The manifest of the connector app with Digital Assets (`connectors/dam/app.yaml`): its package is `website_dam`,
+/// its code this crate's. It ships with Website.
+pub const CONNECTOR_MANIFEST: &str = include_str!("../connectors/dam/app.yaml");
 
 /// This app's reports: the addresses most viewed.
 pub fn reports() -> Vec<Arc<dyn ReportSource>> {

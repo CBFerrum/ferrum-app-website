@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+New package `website_dam` 0.1.0 (depends on `website` and `dam`, uses `dam.media_asset.publish_web ^0.1`, shipped as the connector `connectors/dam/app.yaml`). No database change; existing workspaces open unchanged. Website now takes its own vault handle at registration (`hooks.app("website", …)`) to prove its call of DAM.
+
+- **Add an Image From Assets** (`WebPage.place_asset {asset, alt}`): the caller must be able to read the asset; DAM's `publish_web` is called through the gate for the placement `Website: /{slug}` (once per page and asset); the answer's address, if the site draws it, becomes the page's last Image block unless it already is. A refusal by DAM, a full page or a bad address undoes the whole action. The editor's picker for assets is not built yet.
+
 ## 0.3.3
 
 No database change, no interface change. Needs the platform's public-side headers (`x-ferrum-languages`, `/_shell/` on site hosts).

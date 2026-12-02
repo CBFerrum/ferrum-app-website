@@ -19,7 +19,7 @@ pub(crate) const RESERVED: &[&str] = &["blog", "assets"];
 /// Blocks on one page at most.
 pub(crate) const BLOCKS_MAX: usize = 60;
 /// A block's own fields: what a page made from a template copies.
-const BLOCK_FIELDS: &[&str] = &["kind", "heading", "text", "image", "image_alt", "button_label", "button_url", "form", "posts"];
+pub(crate) const BLOCK_FIELDS: &[&str] = &["kind", "heading", "text", "image", "image_alt", "button_label", "button_url", "form", "posts"];
 
 /// An address from any text: lower-case ASCII letters and digits, other runs as one dash, at most
 /// 120 characters.

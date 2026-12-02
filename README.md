@@ -7,7 +7,7 @@
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-0.3.3-0d9488?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.4.0-0d9488?style=flat-square)](CHANGELOG.md)
 [![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue?style=flat-square)](LICENSE)
 [![Ferrum platform](https://img.shields.io/badge/runs%20on-Ferrum-2f5bea?style=flat-square)](https://github.com/CBFerrum/Ferrum)
 ![Rust](https://img.shields.io/badge/Rust-server-b7410e?style=flat-square&logo=rust)
@@ -38,7 +38,7 @@ Website is for a company that needs a clear public site: a home page, a few page
 
 | | |
 |---|---|
-| 📦 Version | `0.3.3` |
+| 📦 Version | `0.4.0` |
 | 🧱 Kind | Own interface at `/website/` for editors; the public site on its own host |
 | 🗃️ What it adds | 3 entities (Web Page, Redirect, Website Settings) and 2 tables in records (Block, Menu Link) in the `website` package; a table of page views |
 | 👥 Roles | 1: Site Editor |
@@ -88,6 +88,7 @@ Website is for a company that needs a clear public site: a home page, a few page
 - **Forms on a page.** A Form block names the form's address in Forms. The page is published only while that form is published and public; otherwise *Publish* says "no form with the address … is published". Website asks Forms through the platform's gate, as the system, only whether such a form is published (public knowledge), so a Site Editor needs no right in Forms. The frame comes from the workspace's own address, which the platform lets the workspace's addresses frame; without Forms the block shows nothing and a page with one is not published.
 - **Templates.** A page marked *Template* is never served and is not in the menu. *Make a Page From It* (the `use_template` operation, needing the right to make pages) makes a draft with its text and blocks and the title given. Three come with the app: About, Contact and Landing.
 - **Search engines.** A title for search engines (up to 70 characters), a preview image for link previews (with a large-image card), a canonical address (`https://` only) and *Hide From Search Engines* (`noindex`, and left out of the sitemap).
+- **Assets from Digital Assets.** Where DAM 0.11 or later is installed too, a page has the action *Add an Image From Assets* (`place_asset {asset, alt}`): the caller must be able to read the asset; DAM's `publish_web` is called through the gate in the same transaction (once per page and asset) and gives the asset's web address, which is added as the page's last Image block unless it already is. DAM refusing (not approved, not found), a full page or an address the site would not draw undoes everything, DAM's record of the use included. Without DAM the action does not exist.
 - **Languages.** The visitor's browser language (the platform's `x-ferrum-languages`) picks, among the languages the site has pages in, the home page and each menu entry's translation; a page in a language of its own keeps its own. `?lang=xx` goes (302, never cached) to the page's published translation in `xx`, and is ignored when there is none. The skip link, the empty list and the blog's default name come from `assets/words/{en,ar,hi}.json`, English for any other language. A page with a Form block loads the platform's `/_shell/v1/embed.js` (the only script a page ever has) and frames the form from the workspace's portal address, else its main address, with `lang=`. A page's language (a tag such as `en`, `hi` or `pt-BR`) and the page it translates: one translation per language, of the original only. (a tag such as `en`, `hi` or `pt-BR`) and the page it translates: one translation per language, of the original only.
 - **Draft and Published.** A new page is a Draft, seen only in the preview by those who may read it. *Publish* sets the status and the time; *Back to Draft* takes it off the site.
 - **The address.** Made from the title when empty: lower-case letters, digits and dashes, up to 120 characters. It is unique. `/blog` and `/assets` belong to the site and cannot be taken. A title with no letters or digits to make one from needs an address given.
@@ -225,7 +226,7 @@ The leaders are website builders: Webflow, Wix, WordPress, Squarespace and Odoo 
 | Self-hosted | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ |
 | No per-site subscription | ✅ | ❌ | ❌ | 🟡 | ❌ | 🟡 |
 
-Notes: Ferrum's own CSS is an allow-listed, parsed sheet; own scripts are refused by design (🟡). Ferrum's builder is ordered blocks moved by drag or keyboard, with the site's rendering beside them, not a free canvas (🟡). Its media are pictures uploaded as public files or given as `https://` addresses; a library shared with DAM waits for DAM (🟡). Ferrum's templates are pages to start from, with the workspace's brand and three layouts, not a theme marketplace (🟡). Nested menus go one level below the top (🟡). Multi-language: pages say their language and name their translations; the menu and the home page follow the visitor's language, but there is no language switcher on the page and the fixed words exist in three languages (🟡). Analytics are page views per address and day, kept without anything about the visitor (🟡: no referrers or sessions). 🟡 for Ferrum's online store means the separate Commerce app has its own storefront; Website does not sell. WordPress's Markdown, forms, store, SEO and multi-language support come through plugins. Odoo's Community edition is open source, and its Website builder features in Enterprise differ, hence 🟡. Hosted builders' own pages usually run scripts of their own.
+Notes: Ferrum's own CSS is an allow-listed, parsed sheet; own scripts are refused by design (🟡). Ferrum's builder is ordered blocks moved by drag or keyboard, with the site's rendering beside them, not a free canvas (🟡). Its media are pictures uploaded as public files or given as `https://` addresses; with Digital Assets installed, the page action *Add an Image From Assets* puts an approved asset on a page at DAM's own web address (no picker screen in the editor yet) (🟡). Ferrum's templates are pages to start from, with the workspace's brand and three layouts, not a theme marketplace (🟡). Nested menus go one level below the top (🟡). Multi-language: pages say their language and name their translations; the menu and the home page follow the visitor's language, but there is no language switcher on the page and the fixed words exist in three languages (🟡). Analytics are page views per address and day, kept without anything about the visitor (🟡: no referrers or sessions). 🟡 for Ferrum's online store means the separate Commerce app has its own storefront; Website does not sell. WordPress's Markdown, forms, store, SEO and multi-language support come through plugins. Odoo's Community edition is open source, and its Website builder features in Enterprise differ, hence 🟡. Hosted builders' own pages usually run scripts of their own.
 
 ### 🏆 Where Website stands out
 
@@ -248,6 +249,7 @@ Notes: Ferrum's own CSS is an allow-listed, parsed sheet; own scripts are refuse
 
 ### ✅ Recently shipped
 
+- [x] **0.4.0** Website and Digital Assets (package `website_dam`, with DAM 0.11): *Add an Image From Assets* puts an approved asset on a page as its last Image block at the web address DAM gives it, once per page and asset, and DAM records the use.
 - [x] **0.3.3** The visitor's language: the menu and the home page show a page's translation in the language the browser asks for when the site has it, `?lang=` goes to a page's translation, the site's fixed words come in English, Arabic or Hindi, and a form is framed from the portal address in the page's language with the platform's frame helper.
 - [x] **0.3.2** Own CSS, parsed and written again from an allow-list; the page editor at the page's own address with its fields beside its blocks; the menu's one level and redirects' one step proven under racing saves.
 - [x] **0.3.1** The blocks editor: drag or move blocks with the keyboard, fields per kind, pictures uploaded as public files, forms offered by name; templates make draft pages from the home.
@@ -265,7 +267,7 @@ Notes: Ferrum's own CSS is an allow-listed, parsed sheet; own scripts are refuse
 
 ### 🔜 Next up
 
-- [ ] **A media library.** Pictures from DAM (waits for DAM's web addresses).
+- [ ] **A picker for DAM's assets** in the page editor (the operation `place_asset` exists).
 - [ ] **Scheduled publishing.**
 
 ### 🔭 Later
