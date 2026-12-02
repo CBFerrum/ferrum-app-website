@@ -83,6 +83,30 @@ impl World {
         Ok((r.status, r.headers, String::from_utf8(r.body).unwrap()))
     }
 
+    /// A public page for a visitor whose browser asks for `asked` (the platform's header), with `?lang=` when given.
+    async fn get_for(&self, tenant: Uuid, path: &str, asked: &str, lang: Option<&str>) -> Result<(u16, Vec<(String, String)>, String), Error> {
+        let mut headers = Map::new();
+        headers.insert("x-ferrum-site-origin".into(), json!("https://www.acme.test"));
+        headers.insert("x-ferrum-languages".into(), json!(asked));
+        headers.insert("user-agent".into(), json!("Mozilla/5.0 (Macintosh) Safari/605.1.15"));
+        let mut query = Map::new();
+        if let Some(l) = lang {
+            query.insert("lang".into(), json!(l));
+        }
+        let req = SiteRequest {
+            tenant,
+            user: None,
+            method: "GET".into(),
+            path: format!("/_site{path}"),
+            query,
+            headers,
+            body: vec![],
+            client_ip: "203.0.113.7".into(),
+        };
+        let r = self.site.handle(&self.k, req).await?;
+        Ok((r.status, r.headers, String::from_utf8(r.body).unwrap()))
+    }
+
     async fn get(&self, tenant: Uuid, path: &str) -> Result<String, Error> {
         self.get_as(tenant, path, "Mozilla/5.0 (Macintosh) Safari/605.1.15").await.map(|(_, _, b)| b)
     }
@@ -156,6 +180,10 @@ async fn scenario() {
     brand_css_linked(&w).await;
     views_counted_bots_not_and_a_flood_adds_no_rows(&w).await;
     use_template_makes_a_draft(&w).await;
+    translation_chosen_by_visitor_language(&w).await;
+    lang_query_redirects_to_translation_and_unknown_is_ignored(&w).await;
+    fixed_words_follow_language(&w).await;
+    embed_script_only_with_form_block_and_frame_prefers_the_portal_host(&w).await;
     another_workspaces_pages_never_served(&w).await;
 }
 
@@ -312,7 +340,7 @@ async fn form_block_frames_the_workspaces_published_form(w: &World) {
     w.publish(&ws.editor, &page).await;
     let html = w.get(ws.tenant, "/contact").await.expect("page");
     assert!(
-        html.contains(r#"<iframe class="form-frame" src="https://erp.formy.test/forms/f/formy/contact?embed=1" title="Write to us" loading="lazy" data-ferrum-embed></iframe>"#),
+        html.contains(r#"<iframe class="form-frame" src="https://erp.formy.test/forms/f/formy/contact?embed=1&amp;lang=en" title="Write to us" loading="lazy" data-ferrum-embed></iframe>"#),
         "{html}"
     );
     assert!(!html.contains("style="), "no inline style: the site's policy allows none: {html}");
@@ -603,4 +631,137 @@ async fn another_workspaces_pages_never_served(w: &World) {
     assert!(matches!(w.get(a.tenant, "/b-old").await, Err(Error::NotFound(_))));
     assert!(!w.get(a.tenant, "/sitemap.xml").await.unwrap().contains("secret-b"));
     assert!(!w.get(a.tenant, "/").await.unwrap().contains("Secret B"));
+}
+
+/// A workspace in English with an Arabic translation of its home page and of a menu page, and a Hindi page of its own.
+async fn translated(w: &World, slug: &str) -> (Ws, Doc, Doc) {
+    let ws = w.workspace(slug, false).await;
+    let home = w.page(&ws.editor, json!({"title": "Welcome", "language": "en", "body": "english home"})).await;
+    let about = w.page(&ws.editor, json!({"title": "About", "language": "en", "in_menu": true, "menu_order": 10})).await;
+    let marhaba = w.page(&ws.editor, json!({"title": "Marhaba", "language": "ar", "translation_of": home["id"], "body": "arabic home"})).await;
+    let nabdha = w.page(&ws.editor, json!({"title": "Nabdha", "language": "ar", "translation_of": about["id"]})).await;
+    for p in [&home, &about, &marhaba, &nabdha] {
+        w.publish(&ws.editor, p).await;
+    }
+    w.k.insert(&ws.editor, "WebsiteSettings", obj(json!({"home_page": home["id"]}))).await.unwrap();
+    (ws, home, about)
+}
+
+/// The menu and the home page speak the language the visitor asks for when the site has it, else the site's own.
+async fn translation_chosen_by_visitor_language(w: &World) {
+    let (ws, ..) = translated(w, "lingo").await;
+    let nav = |html: &str| html[html.find("<nav").unwrap()..html.find("</nav>").unwrap()].to_string();
+    let (status, headers, html) = w.get_for(ws.tenant, "/", "ar,en;q=0.5", None).await.unwrap();
+    assert_eq!(status, 200);
+    assert!(html.contains("arabic home") && html.contains(r#"<a href="/nabdha">Nabdha</a>"#) && !html.contains("english home"), "{html}");
+    assert!(nav(&html).contains("/nabdha") && !nav(&html).contains("/about"), "{}", nav(&html));
+    assert!(html.starts_with(r#"<!doctype html><html lang="ar" dir="rtl">"#), "{html}");
+    assert!(headers.iter().any(|(k, v)| k == "vary" && v == "accept-language"), "the answer depends on the header: {headers:?}");
+    for asked in ["en", "", "fr,de", "ar;q=0"] {
+        let html = w.get_for(ws.tenant, "/", asked, None).await.unwrap().2;
+        assert!(html.contains("english home") && nav(&html).contains(r#"href="/about""#) && !html.contains("arabic home"), "{asked}: {html}");
+    }
+    // A page in a language of its own keeps its menu in that language whatever the visitor asked.
+    let html = w.get_for(ws.tenant, "/about", "en", None).await.unwrap().2;
+    assert!(html.starts_with(r#"<!doctype html><html lang="en""#) && nav(&html).contains(r#"href="/about""#), "{html}");
+    let html = w.get_for(ws.tenant, "/marhaba", "en", None).await.unwrap().2;
+    assert!(html.starts_with(r#"<!doctype html><html lang="ar""#) && nav(&html).contains(r#"href="/nabdha""#), "{html}");
+    // A page that is only a draft is never the translation.
+    let draft = w.page(&ws.editor, json!({"title": "Namaste", "language": "hi", "translation_of": w.find(&ws.editor, "WebPage", &[ferrum_kernel::Filter::eq("slug", "about")], None, 1).await.unwrap()[0]["id"]})).await;
+    let html = w.get_for(ws.tenant, "/", "hi,en;q=0.5", None).await.unwrap().2;
+    assert!(!html.contains("/namaste") && html.contains("english home"), "{html}");
+    drop(draft);
+}
+
+/// `?lang=` goes to the page's translation in that language, for now; a language it has none in, or no language at all,
+/// is ignored (no redirect, so no way to be sent anywhere by it).
+async fn lang_query_redirects_to_translation_and_unknown_is_ignored(w: &World) {
+    let (ws, ..) = translated(w, "langq").await;
+    let (status, headers, _) = w.get_for(ws.tenant, "/welcome", "en", Some("ar")).await.unwrap();
+    assert_eq!(status, 302);
+    assert!(headers.contains(&("location".into(), "/marhaba".into())) && headers.contains(&("cache-control".into(), "no-store".into())), "{headers:?}");
+    // From the translation back to the original, and on the home page.
+    assert!(w.get_for(ws.tenant, "/marhaba", "ar", Some("en")).await.unwrap().1.contains(&("location".into(), "/welcome".into())));
+    assert!(w.get_for(ws.tenant, "/", "en", Some("ar")).await.unwrap().1.contains(&("location".into(), "/marhaba".into())));
+    for odd in ["hi", "en", "xx", "../x", "//evil.test", "ar%0d%0a", ""] {
+        let (status, headers, html) = w.get_for(ws.tenant, "/welcome", "en", Some(odd)).await.unwrap();
+        assert!(status == 200 && !headers.iter().any(|(k, _)| k == "location") && html.contains("english home"), "{odd}: {status} {headers:?}");
+    }
+    // An unpublished translation is not a target.
+    w.k.run_action(
+        &ws.editor,
+        "WebPage",
+        uid(&w.find(&ws.editor, "WebPage", &[ferrum_kernel::Filter::eq("slug", "marhaba")], None, 1).await.unwrap()[0]["id"]),
+        "unpublish",
+        Value::Null,
+    )
+    .await
+    .unwrap();
+    assert_eq!(w.get_for(ws.tenant, "/welcome", "en", Some("ar")).await.unwrap().0, 200);
+}
+
+/// The site's own words (skip link, empty list, the blog's default name) come in the language chosen, English when the
+/// site has no words in it.
+async fn fixed_words_follow_language(w: &World) {
+    let (ws, ..) = translated(w, "words").await;
+    let ar = w.get_for(ws.tenant, "/blog", "ar", None).await.unwrap().2;
+    for word in ["تخطَّ إلى المحتوى", "لا يوجد شيء هنا بعد.", "المدونة"] {
+        assert!(ar.contains(word), "{word} in {ar}");
+    }
+    assert!(ar.contains(r#"<html lang="ar" dir="rtl">"#) && !ar.contains("Skip to content"), "{ar}");
+    let en = w.get_for(ws.tenant, "/blog", "en", None).await.unwrap().2;
+    assert!(en.contains("Skip to content") && en.contains("Nothing here yet.") && en.contains(">Blog</a>"), "{en}");
+    // A language the site has pages in but no words for reads English.
+    let (hi_ws, ..) = translated(w, "words-hi").await;
+    let hi = w.page(&hi_ws.editor, json!({"title": "Namaste", "language": "fr"})).await;
+    w.publish(&hi_ws.editor, &hi).await;
+    let fr = w.get_for(hi_ws.tenant, "/blog", "fr", None).await.unwrap().2;
+    assert!(fr.contains("Skip to content") && fr.contains(r#"<html lang="fr""#), "{fr}");
+    // Words the editor wrote are never replaced: the blog's name set in the settings stays.
+    let settings = w.find(&ws.editor, "WebsiteSettings", &[], None, 1).await.unwrap().remove(0);
+    w.k.update(&ws.editor, "WebsiteSettings", uid(&settings["id"]), obj(json!({"blog_title": "Journal"})), None).await.unwrap();
+    assert!(w.get_for(ws.tenant, "/blog", "ar", None).await.unwrap().2.contains(">Journal</a>"));
+}
+
+/// The platform's frame helper is loaded only by a page that draws a form frame; the frame is asked in the page's
+/// language and taken from the portal address when the workspace has one.
+async fn embed_script_only_with_form_block_and_frame_prefers_the_portal_host(w: &World) {
+    let ws = w.workspace("embedy", true).await;
+    let mut tx = w.k.db.system_tx().await.unwrap();
+    for (host, target) in [("erp.embedy.test", "shell"), ("forms.embedy.test", "portal")] {
+        sqlx::query(
+            "insert into tenant_host (host, tenant_id, kind, target, is_primary, verify_token, verified_at) values ($1, $2, 'custom', $3, true, 'x', now())",
+        )
+        .bind(host)
+        .bind(ws.tenant)
+        .bind(target)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    w.k.insert(&ws.admin, "Form", obj(json!({"title": "Contact", "slug": "contact", "status": "Published", "access": "Public"}))).await.unwrap();
+    let with = w.page(&ws.editor, json!({"title": "Contact", "language": "ar", "blocks": [{"kind": "Form", "form": "contact"}]})).await;
+    let without = w.page(&ws.editor, json!({"title": "Plain", "body": "hello"})).await;
+    for p in [&with, &without] {
+        w.publish(&ws.editor, p).await;
+    }
+    let html = w.get_for(ws.tenant, "/contact", "en", None).await.unwrap().2;
+    assert!(html.contains(r#"src="https://forms.embedy.test/forms/f/embedy/contact?embed=1&amp;lang=ar""#), "{html}");
+    assert_eq!(html.matches(r#"<script src="/_shell/v1/embed.js" async></script>"#).count(), 1, "{html}");
+    assert!(html.matches("<script").count() == 1, "no other script: {html}");
+    let plain = w.get_for(ws.tenant, "/plain", "en", None).await.unwrap().2;
+    assert!(!plain.contains("<script") && !plain.contains("embed.js"), "{plain}");
+    // Words that only look like the frame or the script, written by an editor, do not bring the script in.
+    let tricky = w.page(&ws.editor, json!({"title": "Tricky", "body": "`<iframe class=\"form-frame\"`"})).await;
+    w.publish(&ws.editor, &tricky).await;
+    assert!(!w.get_for(ws.tenant, "/tricky", "en", None).await.unwrap().2.contains("<script"));
+}
+
+#[test]
+fn words_files_have_the_same_words() {
+    let keys = |j: &str| serde_json::from_str::<Value>(j).unwrap().as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    let en = keys(include_str!("../assets/words/en.json"));
+    assert_eq!(keys(include_str!("../assets/words/ar.json")), en);
+    assert_eq!(keys(include_str!("../assets/words/hi.json")), en);
 }

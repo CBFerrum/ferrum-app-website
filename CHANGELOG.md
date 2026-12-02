@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.3
+
+No database change, no interface change. Needs the platform's public-side headers (`x-ferrum-languages`, `/_shell/` on site hosts).
+
+- **The visitor's language.** The home page and each menu entry show their translation in the language the browser asks for when the site has pages in it (the site's own language first; a draft or a template is never one). A page in a language of its own keeps its own. Answers say `Vary: Accept-Language`.
+- **`?lang=xx`** on a page goes to its published translation in `xx` (302, `no-store`); no translation, or anything that is not a language tag, is ignored.
+- **Fixed words** (skip link, empty list, the blog's default name) in English, Arabic and Hindi (`assets/words`, by a model, to be reviewed by native speakers); words the editor wrote are never replaced.
+- **Form frames** come from the workspace's portal address, else its main one, with `lang=`; a page that draws a frame loads `/_shell/v1/embed.js` (same origin, the only script a page has).
+
 ## 0.3.2
 
 Package `website` 0.2.0 gains, before its first release: the field `WebsiteSettings.custom_css` (read only) and the action `set_own_css`. New dependency `cssparser` 0.38 (MPL-2.0, already in the tree through ammonia). `ui/dist` rebuilt with Ferrum-Frontend `aa75069`.
