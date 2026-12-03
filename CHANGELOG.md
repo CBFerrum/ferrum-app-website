@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+Package `website` 0.2.1 (agent classes only; no data change). `ui/dist` is rebuilt in the build phase.
+
+- **The asset picker** in the page editor: *Add an image from assets* lists the approved assets of Digital Assets the person may read (searchable), takes a description of the picture, and runs the page's `place_asset`; shown only where Digital Assets and the connector are installed, and off while the page has unsaved changes.
+- **Agent classes:** pages decide nothing and send nothing; publishing and taking a page back are decisions (`decides: true`); the site's settings are decisions.
+- **A test that holds the page's lock** (`a_press_waits_for_the_pages_lock_and_keeps_what_was_saved_meanwhile`): a press waits behind a save of the same page and loses none of it.
+
 ## 0.4.0
 
 New package `website_dam` 0.1.0 (depends on `website` and `dam`, uses `dam.media_asset.publish_web ^0.1`, shipped as the connector `connectors/dam/app.yaml`). No database change; existing workspaces open unchanged. Website now takes its own vault handle at registration (`hooks.app("website", …)`) to prove its call of DAM.

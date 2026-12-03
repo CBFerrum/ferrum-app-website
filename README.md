@@ -7,7 +7,7 @@
 
 <br>
 
-[![Version](https://img.shields.io/badge/version-0.4.0-0d9488?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.4.1-0d9488?style=flat-square)](CHANGELOG.md)
 [![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue?style=flat-square)](LICENSE)
 [![Ferrum platform](https://img.shields.io/badge/runs%20on-Ferrum-2f5bea?style=flat-square)](https://github.com/CBFerrum/Ferrum)
 ![Rust](https://img.shields.io/badge/Rust-server-b7410e?style=flat-square&logo=rust)
@@ -38,7 +38,7 @@ Website is for a company that needs a clear public site: a home page, a few page
 
 | | |
 |---|---|
-| 📦 Version | `0.4.0` |
+| 📦 Version | `0.4.1` |
 | 🧱 Kind | Own interface at `/website/` for editors; the public site on its own host |
 | 🗃️ What it adds | 3 entities (Web Page, Redirect, Website Settings) and 2 tables in records (Block, Menu Link) in the `website` package; a table of page views |
 | 👥 Roles | 1: Site Editor |
@@ -226,7 +226,7 @@ The leaders are website builders: Webflow, Wix, WordPress, Squarespace and Odoo 
 | Self-hosted | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ |
 | No per-site subscription | ✅ | ❌ | ❌ | 🟡 | ❌ | 🟡 |
 
-Notes: Ferrum's own CSS is an allow-listed, parsed sheet; own scripts are refused by design (🟡). Ferrum's builder is ordered blocks moved by drag or keyboard, with the site's rendering beside them, not a free canvas (🟡). Its media are pictures uploaded as public files or given as `https://` addresses; with Digital Assets installed, the page action *Add an Image From Assets* puts an approved asset on a page at DAM's own web address (no picker screen in the editor yet) (🟡). Ferrum's templates are pages to start from, with the workspace's brand and three layouts, not a theme marketplace (🟡). Nested menus go one level below the top (🟡). Multi-language: pages say their language and name their translations; the menu and the home page follow the visitor's language, but there is no language switcher on the page and the fixed words exist in three languages (🟡). Analytics are page views per address and day, kept without anything about the visitor (🟡: no referrers or sessions). 🟡 for Ferrum's online store means the separate Commerce app has its own storefront; Website does not sell. WordPress's Markdown, forms, store, SEO and multi-language support come through plugins. Odoo's Community edition is open source, and its Website builder features in Enterprise differ, hence 🟡. Hosted builders' own pages usually run scripts of their own.
+Notes: Ferrum's own CSS is an allow-listed, parsed sheet; own scripts are refused by design (🟡). Ferrum's builder is ordered blocks moved by drag or keyboard, with the site's rendering beside them, not a free canvas (🟡). Its media are pictures uploaded as public files or given as `https://` addresses; with Digital Assets installed, the page action *Add an Image From Assets* puts an approved asset on a page at DAM's own web address through the editor's picker of approved assets (🟡). Ferrum's templates are pages to start from, with the workspace's brand and three layouts, not a theme marketplace (🟡). Nested menus go one level below the top (🟡). Multi-language: pages say their language and name their translations; the menu and the home page follow the visitor's language, but there is no language switcher on the page and the fixed words exist in three languages (🟡). Analytics are page views per address and day, kept without anything about the visitor (🟡: no referrers or sessions). 🟡 for Ferrum's online store means the separate Commerce app has its own storefront; Website does not sell. WordPress's Markdown, forms, store, SEO and multi-language support come through plugins. Odoo's Community edition is open source, and its Website builder features in Enterprise differ, hence 🟡. Hosted builders' own pages usually run scripts of their own.
 
 ### 🏆 Where Website stands out
 
@@ -249,6 +249,7 @@ Notes: Ferrum's own CSS is an allow-listed, parsed sheet; own scripts are refuse
 
 ### ✅ Recently shipped
 
+- [x] **0.4.1** Images from the asset library: the page editor's *Add an image from assets* picker (approved assets, a description, one press; needs Digital Assets installed and nothing unsaved); every operation says what an agent's call of it is; the page lock proven by a test that holds it.
 - [x] **0.4.0** Website and Digital Assets (package `website_dam`, with DAM 0.11): *Add an Image From Assets* puts an approved asset on a page as its last Image block at the web address DAM gives it, once per page and asset, and DAM records the use.
 - [x] **0.3.3** The visitor's language: the menu and the home page show a page's translation in the language the browser asks for when the site has it, `?lang=` goes to a page's translation, the site's fixed words come in English, Arabic or Hindi, and a form is framed from the portal address in the page's language with the platform's frame helper.
 - [x] **0.3.2** Own CSS, parsed and written again from an allow-list; the page editor at the page's own address with its fields beside its blocks; the menu's one level and redirects' one step proven under racing saves.
@@ -267,7 +268,6 @@ Notes: Ferrum's own CSS is an allow-listed, parsed sheet; own scripts are refuse
 
 ### 🔜 Next up
 
-- [ ] **A picker for DAM's assets** in the page editor (the operation `place_asset` exists).
 - [ ] **Scheduled publishing.**
 
 ### 🔭 Later

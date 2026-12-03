@@ -4,6 +4,7 @@
   kind: master
   module: website
   title_field: title
+  agent: {money: false, decides: false, sends: false}
   description: "A page or a blog post of the public site, at /{slug}. Published, it is on the site; a draft is seen only in the preview, by those who may read it. A template is never served: pages are made from it."
   fields:
     - {name: title, type: data, required: true, in_list: true, max_length: 200}
@@ -28,9 +29,9 @@
   list: {columns: [title, slug, kind, status, in_menu, published_at], sort: title asc}
   actions:
     - {name: publish, label: Publish, permission: write, condition: "doc.status == 'Draft' && !doc.is_template",
-       contract: {effect: transactional_action, returns: {type: object, properties: {status: {type: string}, slug: {type: [string, "null"]}}}, completion: "The page is Published with the time now and the site serves it at /{slug}"}}
+       contract: {effect: transactional_action, agent: {money: false, destructive: false, decides: true}, returns: {type: object, properties: {status: {type: string}, slug: {type: [string, "null"]}}}, completion: "The page is Published with the time now and the site serves it at /{slug}"}}
     - {name: unpublish, label: Back to Draft, permission: write, condition: "doc.status == 'Published'",
-       contract: {effect: transactional_action, returns: {type: object, properties: {status: {type: string}, slug: {type: [string, "null"]}}}, completion: "The page is a Draft, and the site answers its address as it answers an unknown one"}}
+       contract: {effect: transactional_action, agent: {money: false, destructive: false, decides: true}, returns: {type: object, properties: {status: {type: string}, slug: {type: [string, "null"]}}}, completion: "The page is a Draft, and the site answers its address as it answers an unknown one"}}
     - name: use_template
       label: Make a Page From It
       permission: create
@@ -71,6 +72,7 @@
   label: Website Settings
   kind: settings
   module: website
+  agent: {money: false, decides: true, sends: false}
   fields:
     - {name: site_title, type: data, max_length: 120, description: "The site's name, in every page's title and header; the workspace's name when empty"}
     - {name: tagline, type: data, max_length: 200}
