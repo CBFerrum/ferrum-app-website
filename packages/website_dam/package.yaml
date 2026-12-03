@@ -18,7 +18,7 @@ overlays:
           permission: write
           params:
             - {name: asset, type: link, to: MediaAsset, label: Asset, required: true, description: "An approved asset you may read"}
-            - {name: alt, type: data, label: Image Description, required: true, max_length: 300}
+            - {name: alt, type: data, label: Image Description, required: true, description: "300 letters at most"}
           contract:
             effect: transactional_action
             returns: {type: object, properties: {url: {type: string}}}
