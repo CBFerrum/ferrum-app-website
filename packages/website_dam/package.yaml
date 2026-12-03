@@ -21,5 +21,6 @@ overlays:
             - {name: alt, type: data, label: Image Description, required: true, description: "300 letters at most"}
           contract:
             effect: transactional_action
+            agent: {money: false, destructive: false, decides: false}
             returns: {type: object, properties: {url: {type: string}}}
             completion: "The page ends with an Image block showing the asset's approved version at its web address, and Digital Assets records the use (a second press for the same asset adds nothing while that block is last); refused, with the page unchanged, when the asset is not approved or not readable by the caller"
