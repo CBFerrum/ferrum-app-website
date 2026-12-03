@@ -260,8 +260,10 @@ async fn place_asset_records_the_use_once(w: &World) {
 
 /// The page's row is locked by someone saving it: a press waits (seen as blocked in `pg_stat_activity`, never a sleep
 /// that guesses), and when the save commits the press adds its block after what was saved, losing none of it. Without
-/// the lock on the page's read (`get_tx(.., true)` in `src/dam.rs`) the press would read the page before the save and
-/// write it back over it: one block, the saved one gone.
+/// the lock on the page the press would read the page before the save and write it back over it: one block, the saved
+/// one gone. Two layers hold it: the platform's action runner locks the record before the action's code runs, and
+/// `src/dam.rs` reads the page again with `get_tx(.., true)`. Taking out only the second is not caught here (the first
+/// still holds, proof of 4 Dec); the test proves the behaviour, not which layer gives it.
 async fn a_press_waits_for_the_pages_lock_and_keeps_what_was_saved_meanwhile(w: &World) {
     let ws = w.workspace("locked", &["website", "dam", "website_dam"]).await;
     let c = w.asset(&ws, "Logo", "Approved").await;
