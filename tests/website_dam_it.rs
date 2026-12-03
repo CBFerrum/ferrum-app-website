@@ -199,6 +199,7 @@ async fn scenario() {
     let w = World { k };
 
     place_asset_records_the_use_once(&w).await;
+    a_press_waits_for_the_pages_lock_and_keeps_what_was_saved_meanwhile(&w).await;
     refused_leaves_the_page_and_dam_unchanged(&w).await;
     absent_without_dam(&w).await;
     the_use_is_declared(&w);
@@ -255,6 +256,44 @@ async fn place_asset_records_the_use_once(w: &World) {
         .expect("page");
     let html = String::from_utf8(r.body).unwrap();
     assert!(html.contains(&format!(r#"<img src="{url}" alt="Our logo""#)), "{html}");
+}
+
+/// The page's row is locked by someone saving it: a press waits (seen as blocked in `pg_stat_activity`, never a sleep
+/// that guesses), and when the save commits the press adds its block after what was saved, losing none of it. Without
+/// the lock on the page's read (`get_tx(.., true)` in `src/dam.rs`) the press would read the page before the save and
+/// write it back over it: one block, the saved one gone.
+async fn a_press_waits_for_the_pages_lock_and_keeps_what_was_saved_meanwhile(w: &World) {
+    let ws = w.workspace("locked", &["website", "dam", "website_dam"]).await;
+    let c = w.asset(&ws, "Logo", "Approved").await;
+    let p = w.page(&ws, "Home").await;
+    let used_before = w.usages(&ws).await;
+    let mut held = w.k.db.tenant_tx(ws.tenant).await.unwrap();
+    w.k.get_tx(&ws.editor, &mut held, "WebPage", p, true).await.expect("the test holds the page's row");
+    let (k, editor) = (w.k.clone(), ws.editor.clone());
+    let press = tokio::spawn(async move { k.run_action(&editor, "WebPage", p, "place_asset", json!({"asset": c.to_string(), "alt": "Held"})).await });
+    let mut waiting = false;
+    for _ in 0..100 {
+        let n: i64 = sqlx::query_scalar("select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")
+            .fetch_one(&w.k.db.pool)
+            .await
+            .unwrap();
+        if n >= 1 {
+            waiting = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(waiting && !press.is_finished(), "the press waits for the page");
+    w.k.update_tx(&ws.editor, &mut held, "WebPage", p, obj(json!({"blocks": [{"kind": "Text", "text": "Saved meanwhile"}]})), None)
+        .await
+        .expect("saved meanwhile");
+    held.commit().await.unwrap();
+    press.await.unwrap().expect("the press goes through once the page is free");
+    let blocks = w.blocks(&ws, p).await;
+    assert_eq!(blocks.len(), 2, "{blocks:?}");
+    assert_eq!(blocks[0]["text"], json!("Saved meanwhile"), "what was saved meanwhile stays first");
+    assert_eq!((blocks[1]["kind"].as_str(), blocks[1]["image_alt"].as_str()), (Some("Image"), Some("Held")));
+    assert_eq!(w.usages(&ws).await, used_before + 1);
 }
 
 /// DAM refusing (a draft asset), the caller unable to read the asset, and a missing description each leave the page and
