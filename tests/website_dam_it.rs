@@ -127,7 +127,11 @@ impl World {
                 k.load_ctx(tenant, id, Some(s.token_version), "it".into()).await.expect("ctx")
             }
         };
-        let editor = user(format!("ed@{slug}.test"), vec!["Site Editor".into(), "Media User".into()]).await;
+        let mut roles = vec!["Site Editor".to_string()];
+        if packages.contains(&"dam") {
+            roles.push("Media User".into());
+        }
+        let editor = user(format!("ed@{slug}.test"), roles).await;
         let plain = user(format!("plain@{slug}.test"), vec!["Site Editor".into()]).await;
         Ws { tenant, admin, editor, plain }
     }
