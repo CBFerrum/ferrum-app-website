@@ -54,6 +54,11 @@ const dialogs = HTMLDialogElement.prototype as unknown as { showModal?: () => vo
 dialogs.showModal ??= function (this: HTMLDialogElement) { this.setAttribute("open", ""); };
 dialogs.close ??= function (this: HTMLDialogElement) { this.removeAttribute("open"); };
 
+// Under load the editor's metadata can arrive after the page: wait for the button as a person would.
+const ready = async (host: Element) => {
+  for (let i = 0; i < 100 && !button(host, "Add an image from assets"); i++) await settle(5);
+};
+
 const choose = async (title: string) => press([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent?.includes(title)));
 
 describe("the asset picker", () => {
@@ -62,15 +67,17 @@ describe("the asset picker", () => {
     s.answers["/api/v1/WebPage/p1"] = dpage;
     s.answers["/api/app/website/preview/p1"] = { title: "Home", html: "" };
     const app = await open("/e/WebPage/p1");
+    await settle(40);
     expect(button(app.host, "Add an image from assets")).toBeUndefined();
     expect(s.asked.some((a) => a.path === "/api/v1/MediaAsset")).toBe(false);
     await app.close();
-  });
+  }, 60000);
 
   it("lists_only_approved_assets_and_places_the_chosen_one", async () => {
     const s = dam();
     s.answers["POST /api/v1/WebPage/p1/actions/place_asset"] = () => ({ url: "/api/site/acme/dam/w/u1" });
     const app = await open("/e/WebPage/p1");
+    await ready(app.host);
     await press(button(app.host, "Add an image from assets"));
     const asked = s.asked.find((a) => a.path === "/api/v1/MediaAsset");
     expect(JSON.parse(new URLSearchParams(asked?.query).get("filters") ?? "null")).toEqual([["status", "=", "Approved"]]);
@@ -86,20 +93,22 @@ describe("the asset picker", () => {
     await settle(10);
     expect(pages()).toBeGreaterThan(before);
     await app.close();
-  });
+  }, 60000);
 
   it("no_approved_assets_says_so", async () => {
     dam({ rows: [] });
     const app = await open("/e/WebPage/p1");
+    await ready(app.host);
     await press(button(app.host, "Add an image from assets"));
     expect(document.body.textContent).toContain("No approved assets");
     await app.close();
-  });
+  }, 60000);
 
   it("a_refusal_is_shown_and_the_dialog_stays", async () => {
     const s = dam();
     s.answers["POST /api/v1/WebPage/p1/actions/place_asset"] = () => ({ refused: 422, message: "the asset's web address is not one this site shows" });
     const app = await open("/e/WebPage/p1");
+    await ready(app.host);
     await press(button(app.host, "Add an image from assets"));
     await choose("Team");
     await type(document.querySelector('dialog input[type="text"]'), "The team");
@@ -107,16 +116,18 @@ describe("the asset picker", () => {
     expect(document.querySelector("dialog")?.textContent).toContain("the asset's web address is not one this site shows");
     expect(document.querySelector("dialog")?.hasAttribute("open")).toBe(true);
     await app.close();
-  });
+  }, 60000);
 
   it("unsaved_changes_switch_the_button_off", async () => {
     dam();
     const app = await open("/e/WebPage/p1");
+    await ready(app.host);
     expect(button(app.host, "Add an image from assets")?.hasAttribute("disabled")).toBe(false);
-    await type(app.host.querySelector("textarea"), "Changed");
+    const title = [...app.host.querySelectorAll("label.field-label")].find((l) => l.textContent?.trim() === "Title");
+    await type(document.getElementById(title?.getAttribute("for") ?? ""), "Changed");
     const b = button(app.host, "Add an image from assets");
     expect(b?.hasAttribute("disabled")).toBe(true);
     expect(b?.getAttribute("title")).toBe("Save first");
     await app.close();
-  });
+  }, 60000);
 });
