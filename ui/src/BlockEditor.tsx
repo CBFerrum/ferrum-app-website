@@ -14,6 +14,7 @@ import { useParams } from "react-router";
 import { ApiError, api, docPath, isolate, t } from "@ferrum/client";
 import { Button, Field, ReaderSkeleton, StatePanel, toast, useShellTitle } from "@ferrum/kit";
 import { FormView, LinkInput, useMetaIndex } from "@ferrum/records";
+import { AssetPicker } from "./AssetPicker";
 import { BLOCKS_MAX, type Block, blank, type Field as BlockField, fieldsOf, forSave, type Kind, KINDS, move } from "./blocks";
 
 interface PageDoc {
@@ -116,6 +117,9 @@ function Editor({ page }: { page: PageDoc }) {
   const qc = useQueryClient();
   const index = useMetaIndex();
   const forms = !!index.data?.entities.some((e) => e.name === "Form");
+  // Digital Assets is installed with the connector package: an approved asset can be put on the page.
+  const dam = !!index.data?.entities.some((e) => e.name === "MediaAsset") && !!index.data?.packages.includes("website_dam");
+  const [picking, setPicking] = useState(false);
   const [rows, setRows] = useState<Row[]>(() => (page.blocks ?? []).map(keyed));
   const [fields, setFields] = useState<Record<string, unknown>>(() => Object.fromEntries(PAGE_FIELDS.map(([f]) => [f, page[f] ?? null])));
   const [dirty, setDirty] = useState(false);
@@ -200,11 +204,17 @@ function Editor({ page }: { page: PageDoc }) {
                 {t("Publish")}
               </Button>
             ))}
+          {dam && (
+            <Button disabled={dirty || saving} title={dirty ? t("Save first") : undefined} onClick={() => setPicking(true)}>
+              {t("Add an image from assets")}
+            </Button>
+          )}
           <Button variant="primary" loading={saving} onClick={() => void save()}>
             {t("Save page")}
           </Button>
         </div>
       </header>
+      {picking && <AssetPicker page={page.id} onClose={() => setPicking(false)} onPlaced={() => void qc.invalidateQueries({ queryKey: ["website", "page", page.id] })} />}
       {error && (
         <p className="field-error" role="alert">
           {error}

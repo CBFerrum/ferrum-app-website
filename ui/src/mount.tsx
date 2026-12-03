@@ -29,14 +29,14 @@ const summary = (name: string, pkg = "website") => ({ custom: false, description
 /** What the server answers (a function answers with its result), what was asked, and what was sent. */
 export interface Server {
   answers: Record<string, unknown | ((body: unknown) => unknown)>;
-  asked: { method: string; path: string; body: unknown }[];
+  asked: { method: string; path: string; query: string; body: unknown }[];
 }
 
-export function fakeServer(o: { forms?: boolean } = {}): Server {
+export function fakeServer(o: { forms?: boolean; dam?: boolean } = {}): Server {
   const index = {
-    entities: [summary("WebPage"), summary("WebRedirect"), summary("WebsiteSettings"), ...(o.forms ? [summary("Form", "forms")] : [])],
+    entities: [summary("WebPage"), summary("WebRedirect"), summary("WebsiteSettings"), ...(o.forms ? [summary("Form", "forms")] : []), ...(o.dam ? [summary("MediaAsset", "dam")] : [])],
     modules: [{ icon: "file-text", items: ["WebPage", "WebRedirect", "WebsiteSettings"], label: "Website", name: "website", order: 59, package: "website" }],
-    packages: ["core", "website", ...(o.forms ? ["forms"] : [])],
+    packages: ["core", "website", ...(o.forms ? ["forms"] : []), ...(o.dam ? ["dam", "website_dam"] : [])],
     version: 1,
     warnings: [],
   };
@@ -51,10 +51,14 @@ export function fakeServer(o: { forms?: boolean } = {}): Server {
       const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
       const raw = init?.body;
       const body = typeof raw === "string" ? JSON.parse(raw) : raw;
-      s.asked.push({ method, path: url.pathname, body });
+      s.asked.push({ method, path: url.pathname, query: url.search, body });
       const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
       const a = s.answers[`${method} ${url.pathname}`] ?? s.answers[url.pathname];
-      if (typeof a === "function") return json(a(body));
+      if (typeof a === "function") {
+        const r = a(body);
+        // An answer may be a refusal: `{ refused: 422, message }`.
+        return r && typeof r === "object" && "refused" in r ? json({ message: (r as { message: string }).message }, (r as { refused: number }).refused) : json(r);
+      }
       if (a !== undefined) return json(a);
       return url.pathname.startsWith("/api/v1/") ? json({ rows: [], total: 0 }) : json({ error: "not found" }, 404);
     }),
