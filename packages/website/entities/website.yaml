@@ -36,7 +36,7 @@
       permission: create
       condition: "doc.is_template"
       params: [{name: title, type: data, label: Title, required: true}]
-      contract: {effect: transactional_action, returns: {type: object, properties: {page: {type: string, "x-ferrum-link": WebPage}}}, completion: "A draft page exists with this template's text and blocks and the title given"}
+      contract: {effect: transactional_action, agent: {money: false, destructive: false, decides: false}, returns: {type: object, properties: {page: {type: string, "x-ferrum-link": WebPage}}}, completion: "A draft page exists with this template's text and blocks and the title given"}
 
 - name: WebBlock
   label: Block
@@ -57,6 +57,7 @@
   label: Redirect
   label_plural: Redirects
   kind: master
+  agent: {money: false, decides: false, sends: false}
   module: website
   title_field: from_path
   description: "An old address of the site that leads to a new one, one step only. Changing a published page's address makes one."
@@ -85,7 +86,7 @@
       label: Set Own CSS
       permission: write
       params: [{name: css, type: text, label: Own CSS, description: "Style rules, @media, @supports, @keyframes and @font-face; addresses only of the site's own files. Empty: none"}]
-      contract: {effect: transactional_action, returns: {type: object, properties: {css: {type: string}}}, completion: "The site serves exactly the returned sheet at /assets/custom.css, after its theme: the sheet given, parsed and written again with only style rules and @media, @supports, @keyframes and @font-face, every address one of the site's own files; or none when empty"}
+      contract: {effect: transactional_action, agent: {money: false, destructive: false, decides: false}, returns: {type: object, properties: {css: {type: string}}}, completion: "The site serves exactly the returned sheet at /assets/custom.css, after its theme: the sheet given, parsed and written again with only style rules and @media, @supports, @keyframes and @font-face, every address one of the site's own files; or none when empty"}
 
 - name: WebMenuLink
   label: Menu Link

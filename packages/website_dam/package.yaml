@@ -1,0 +1,26 @@
+package: website_dam
+version: 0.1.0
+label: Website and Digital Assets
+description: "A page takes an approved picture from Digital Assets: the asset gets a web address that serves the approved version, and the use is recorded there"
+depends: [website, dam]
+
+# DAM's operation it calls through the platform's gate (src/dam.rs), at the versions it was built for.
+uses:
+  - {capability: dam.media_asset.publish_web, version: "^0.1"}
+
+overlays:
+  - entity: WebPage
+    ops:
+      - op: add_action
+        action:
+          name: place_asset
+          label: Add an Image From Assets
+          permission: write
+          params:
+            - {name: asset, type: link, to: MediaAsset, label: Asset, required: true, description: "An approved asset you may read"}
+            - {name: alt, type: data, label: Image Description, required: true, description: "300 letters at most"}
+          contract:
+            effect: transactional_action
+            agent: {money: false, destructive: false, decides: false}
+            returns: {type: object, properties: {url: {type: string}}}
+            completion: "The page ends with an Image block showing the asset's approved version at its web address, and Digital Assets records the use (a second press for the same asset adds nothing while that block is last); refused, with the page unchanged, when the asset is not approved or not readable by the caller"

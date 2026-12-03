@@ -3,6 +3,8 @@ version: 0.2.0
 label: Website
 description: "The workspace's public website: pages and blog posts written in Markdown and blocks, a menu, redirects, and the site served on its own host"
 depends: [core]
+# The page-view counts: no money, nobody's record (the site writes them as it serves).
+plain_tables: [website_view]
 
 modules:
   - name: website

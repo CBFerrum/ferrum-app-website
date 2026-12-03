@@ -148,17 +148,21 @@ fn the_public_site() {
 async fn scenario() {
     let url =
         std::env::var("FERRUM_WEBSITE_SITE_TEST_DATABASE_URL").unwrap_or_else(|_| "postgres://ferrum:ferrum@localhost:5432/ferrum_website_site_test".into());
-    let db = Db::connect(DbConfig { url, max_connections: 16, ..Default::default() }).await.expect("connect");
-    sqlx::raw_sql("drop schema if exists public cascade; create schema public;").execute(&db.pool).await.expect("reset");
+    let db = Db::connect(DbConfig { url: url.clone(), max_connections: 16, ..Default::default() }).await.expect("connect");
+    sqlx::raw_sql("drop schema if exists vault cascade; drop schema if exists public cascade; create schema public;").execute(&db.pool).await.expect("reset");
+    ferrum_kernel::vault::open(&db, opener(&url), false).await.expect("the vault");
     let mut packages = ferrum_domain::packages().expect("platform packages");
-    packages.extend(ferrum_app_website::packages().expect("app packages"));
+    packages.extend(ferrum_app_website::packages().expect("app packages").into_iter().filter(|p| p.name() != "website_dam"));
     packages.extend(
         ferrum_meta::catalog::load_embedded(&[("forms", "package.yaml", FORMS_PACKAGE), ("forms", "entities/forms.yaml", FORMS_ENTITIES)]).expect("forms"),
     );
     let catalog = Catalog::from_packages(packages).expect("catalog");
     let mut hooks = HookRegistry::default();
     ferrum_domain::register(&mut hooks);
-    ferrum_app_website::register(&mut hooks);
+    // As the server registers it: the app with the packages it owns, so it takes its own vault handle.
+    let website_packages: Vec<String> = ferrum_app_website::packages().unwrap().iter().map(|p| p.name().to_string()).collect();
+    hooks.app("website", &website_packages, ferrum_app_website::register);
+    hooks.own("website", &website_packages);
     let k = Kernel::boot(db, catalog, hooks, KernelSettings::default(), None).await.expect("boot");
     ferrum_domain::maintenance(&k).await.expect("partitions");
     let site = k.hooks.site("website").cloned().expect("the website's site handler");
@@ -764,4 +768,14 @@ fn words_files_have_the_same_words() {
     let en = keys(include_str!("../assets/words/en.json"));
     assert_eq!(keys(include_str!("../assets/words/ar.json")), en);
     assert_eq!(keys(include_str!("../assets/words/hi.json")), en);
+}
+
+/// What opens the test's vault: the database password of `url`, with Argon2id kept cheap for tests.
+fn opener(url: &str) -> ferrum_kernel::vault::Opener {
+    ferrum_kernel::vault::Opener {
+        database_url: url.to_string(),
+        file: "/nonexistent/root.key".into(),
+        kdf: ferrum_kernel::vault::Kdf { m_kib: 64, t: 1, p: 1 },
+        ..Default::default()
+    }
 }
