@@ -1,5 +1,5 @@
 package: website
-version: 0.2.0
+version: 0.2.1
 label: Website
 description: "The workspace's public website: pages and blog posts written in Markdown and blocks, a menu, redirects, and the site served on its own host"
 depends: [core]
