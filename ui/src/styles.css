@@ -68,12 +68,12 @@
   gap: 4px;
   padding: 8px;
   text-align: start;
-  border: 1px solid var(--border, #ccc);
+  border: 1px solid var(--border);
   border-radius: 6px;
   background: transparent;
 }
 .ws-asset[aria-selected="true"] {
-  outline: 2px solid var(--primary, #0d9488);
+  outline: 2px solid var(--primary);
 }
 .ws-asset img {
   width: 100%;
