@@ -31,7 +31,7 @@ Website is for a company that needs a clear public site: a home page, a few page
 - 🌐 **Your domain.** An administrator gives the workspace's domain to the Website app, and the site is served at its root.
 - 🔍 **Search-ready.** A `sitemap.xml`, a `robots.txt`, canonical links, and the title and summary link previews read.
 - 🌓 **Light and dark.** The stylesheet follows the reader's setting, with no web fonts.
-- 🧩 **Same workspace as the rest.** Pages have permissions, audit, history and an API like every other record, and AI agents work with them under the same rules.
+- 🧩 **Same workspace as the rest.** Pages have permissions, audit, history and an API like every other record, and agents work with them under the same rules; every action declares what an agent may do with it.
 - 🔓 **Open source and self-hosted.** AGPL, with no per-site fee.
 
 ## 🎯 At a glance
@@ -40,13 +40,13 @@ Website is for a company that needs a clear public site: a home page, a few page
 |---|---|
 | 📦 Version | `0.4.1` |
 | 🧱 Kind | Own interface at `/website/` for editors; the public site on its own host |
-| 🗃️ What it adds | 3 entities (Web Page, Redirect, Website Settings) and 2 tables in records (Block, Menu Link) in the `website` package; a table of page views |
+| 🗃️ What it adds | 3 entities (Web Page, Redirect, Website Settings) and 2 tables in records (Block, Menu Link) in the `website` package, and a small `website_dam` package for images from Digital Assets; a table of page views |
 | 👥 Roles | 1: Site Editor |
 | 📊 Reports and print formats | 1 report: Site Views |
 | 🔗 Depends on | Ferrum `>=0.4.0, <0.5`; a domain given to it (Domains) to serve on |
-| 🤝 Works with | Domains (the host) |
+| 🤝 Works with | Domains (the host), Forms (form blocks), Digital Assets (images from the library), Commerce (a storefront linked from the menu) |
 | 🌍 Languages | The editor's interface in English, Arabic and Hindi (translated by a model; not yet reviewed by a native speaker). Each public page says its own language (`<html lang dir>`, right to left for Arabic, Hebrew, Persian and Urdu) and names its translations for search engines |
-| 🧪 Tests | 22 Rust tests (two against a real PostgreSQL, one of them walking 16 checks of the public site, two of them saves racing; 11 on the own-CSS parser), 9 interface tests (6 with the real route table mounted) |
+| 🧪 Tests | 24 Rust tests (against a real PostgreSQL, one of them walking the public site, others saves racing and the page lock; 11 on the own-CSS parser), 14 interface tests (7 on the asset picker) |
 | 📄 Licence | AGPL-3.0-only |
 
 ## 📸 Screenshots
@@ -88,11 +88,11 @@ Website is for a company that needs a clear public site: a home page, a few page
 - **Forms on a page.** A Form block names the form's address in Forms. The page is published only while that form is published and public; otherwise *Publish* says "no form with the address … is published". Website asks Forms through the platform's gate, as the system, only whether such a form is published (public knowledge), so a Site Editor needs no right in Forms. The frame comes from the workspace's own address, which the platform lets the workspace's addresses frame; without Forms the block shows nothing and a page with one is not published.
 - **Templates.** A page marked *Template* is never served and is not in the menu. *Make a Page From It* (the `use_template` operation, needing the right to make pages) makes a draft with its text and blocks and the title given. Three come with the app: About, Contact and Landing.
 - **Search engines.** A title for search engines (up to 70 characters), a preview image for link previews (with a large-image card), a canonical address (`https://` only) and *Hide From Search Engines* (`noindex`, and left out of the sitemap).
-- **Assets from Digital Assets.** Where DAM 0.11 or later is installed too, a page has the action *Add an Image From Assets* (`place_asset {asset, alt}`): the caller must be able to read the asset; DAM's `publish_web` is called through the gate in the same transaction (once per page and asset) and gives the asset's web address, which is added as the page's last Image block unless it already is. DAM refusing (not approved, not found), a full page or an address the site would not draw undoes everything, DAM's record of the use included. Without DAM the action does not exist.
-- **Languages.** The visitor's browser language (the platform's `x-ferrum-languages`) picks, among the languages the site has pages in, the home page and each menu entry's translation; a page in a language of its own keeps its own. `?lang=xx` goes (302, never cached) to the page's published translation in `xx`, and is ignored when there is none. The skip link, the empty list and the blog's default name come from `assets/words/{en,ar,hi}.json`, English for any other language. A page with a Form block loads the platform's `/_shell/v1/embed.js` (the only script a page ever has) and frames the form from the workspace's portal address, else its main address, with `lang=`. A page's language (a tag such as `en`, `hi` or `pt-BR`) and the page it translates: one translation per language, of the original only. (a tag such as `en`, `hi` or `pt-BR`) and the page it translates: one translation per language, of the original only.
+- **Assets from Digital Assets.** In the page editor, *Add an image from assets* lists the approved assets the person may read (searchable), takes a description of the picture and adds it; it shows only where Digital Assets and the connector are installed, and is off while the page has unsaved changes. Where DAM 0.11 or later is installed too, a page has the action *Add an Image From Assets* (`place_asset {asset, alt}`): the caller must be able to read the asset; DAM's `publish_web` is called through the gate in the same transaction (once per page and asset) and gives the asset's web address, which is added as the page's last Image block unless it already is. DAM refusing (not approved, not found), a full page or an address the site would not draw undoes everything, DAM's record of the use included. Without DAM the action does not exist.
+- **Languages.** The visitor's browser language (the platform's `x-ferrum-languages`) picks, among the languages the site has pages in, the home page and each menu entry's translation; a page in a language of its own keeps its own. `?lang=xx` goes (302, never cached) to the page's published translation in `xx`, and is ignored when there is none. The skip link, the empty list and the blog's default name come from `assets/words/{en,ar,hi}.json`, English for any other language. A page with a Form block loads the platform's `/_shell/v1/embed.js` (the only script a page ever has) and frames the form from the workspace's portal address, else its main address, with `lang=`. A page's language (a tag such as `en`, `hi` or `pt-BR`) and the page it translates: one translation per language, of the original only.
 - **Draft and Published.** A new page is a Draft, seen only in the preview by those who may read it. *Publish* sets the status and the time; *Back to Draft* takes it off the site.
 - **The address.** Made from the title when empty: lower-case letters, digits and dashes, up to 120 characters. It is unique. `/blog` and `/assets` belong to the site and cannot be taken. A title with no letters or digits to make one from needs an address given.
-- **The menu.** Published pages with *In the Menu* ticked, by menu order (lower first) and then title, and the settings' *Links in the Menu* (up to 20: the shop, another site) among them by their order, at most 60 entries, plus a link to the blog. **One level below:** a page *Under* a top page opens in that page's sub-menu (`<details>`, no script). A page is refused a place under itself, under a page that is under another, under a page not in the menu or a template, or when pages are already under it. A page under one taken off the site is not shown.
+- **The menu.** Published pages with *In the Menu* ticked, by menu order (lower first) and then title, and the settings' *Links in the Menu* (up to 20: the shop, another site) among them by their order, at most 60 entries, plus a link to the blog. **One level below:** a page *Under* a top page opens in that page's sub-menu (a details element, no script). A page is refused a place under itself, under a page that is under another, under a page not in the menu or a template, or when pages are already under it. A page under one taken off the site is not shown.
 - **Redirects.** An old address that leads to a new one, permanent (301) or for now (302), served only when no page has the address. One step only: a redirect is refused when it would lead to another redirect's start or start where another leads, so no chain and no loop can form. Never from the platform's own paths (`/_…`), never to another host by `//` or `/\`; to another site (`https://…`) only when an administrator sets it. **When a published page's address changes,** a redirect from the old address is made, and those that led to the old one lead to the new one; a page published at a redirect's address takes it back.
 - **Website Settings.** The site's title (the workspace's name when empty), tagline, home page, the blog's heading (*Blog* when empty), a footer (the brand's footer text when empty, else a copyright line with the site's title), the brand, the layout (Classic, Centred or Wide) and the links in the menu.
 - **Brand.** The site shows the brand its settings name, else its address's, else the workspace's default (Ferrum's Brand records, kept by administrators): its colour and typeface through the brand's stylesheet, its logo in the header (and its dark-mode logo), its favicon, its footer text and links. A Site Editor may read the brands to pick one.
@@ -181,6 +181,7 @@ flowchart TD
 | `publish` | Site Editor | Publishes a draft and records the time. |
 | `unpublish` | Site Editor | Takes a published page back to a draft. |
 | `use_template` | Whoever may make pages | Makes a draft page from a template with the title given. |
+| `place_asset` | Whoever can read the asset (and edit the page) | Adds an approved Digital Assets image to the page as its last Image block (needs Digital Assets). |
 | `set_own_css` | Site Editor (write on the settings) | Parses the site's own stylesheet, keeps what the allow-list takes, and stores and serves it as written again. |
 
 Each carries a contract (what it changes, returns and means when done), so an agent builds and publishes a whole site through the same operations. Report: Site Views. Upkeep: deletes page views older than 400 days. Table `website_view` (per address and day: a count only).
@@ -191,6 +192,7 @@ Each carries a contract (what it changes, returns and means when done), so an ag
 |---|---|---|
 | Domains | An administrator gives the workspace's domain to the Website app; the app says it serves pages | Domains and a domain you control |
 | Commerce | A Commerce storefront is served the same way, on its own host; a menu link leads to it | Commerce installed |
+| Digital Assets | *Add an image from assets* places an approved asset on a page at the web address Digital Assets gives it, once per page and asset, and Digital Assets records the use (package `website_dam`) | Digital Assets 0.11 or later |
 | Forms | A Form block frames a published public form | Forms installed |
 | Brand | The site shows the workspace's brand: colour, typeface, logo, favicon, footer | A Brand record (administrators) |
 | Search engines and link previews | `sitemap.xml`, `robots.txt`, canonical and Open Graph tags | Nothing extra |
@@ -269,6 +271,7 @@ Notes: Ferrum's own CSS is an allow-listed, parsed sheet; own scripts are refuse
 ### 🔜 Next up
 
 - [ ] **Scheduled publishing.**
+- [ ] **Asset picker against a live library.** The picker is tested against a stand-in library; it has not yet been tried with the real Digital Assets app in a browser.
 
 ### 🔭 Later
 
@@ -288,8 +291,8 @@ First steps:
 4. Write posts (kind *Post*) for the blog.
 
 Limits to know:
-- Images are `https://` addresses; there is no media library of its own.
-- One level of pages, no nested menus, no forms, and no themes beyond the stylesheet.
+- Images are uploaded public files, `https://` addresses, or assets from Digital Assets when it is installed; there is no media library of its own.
+- The menu has one level of sub-menu, and there are no themes beyond the stylesheet and your own CSS.
 
 ## 🔧 Develop
 
@@ -305,10 +308,11 @@ CI creates a non-superuser role (so row-level security applies) and the database
 ```text
 app.yaml            the manifest: id, version, what it adds to Ferrum
 packages/website/   entities and roles
+packages/website_dam/  the connector to Digital Assets
 src/                pages (slugs, publish) and the public site and preview endpoint
 assets/site.css     the site's stylesheet, light and dark
 ui/src/             Home.tsx (pages, menu, preview), pages.ts (order and menu), locales
-tests/              website_it.rs: integration tests against a real PostgreSQL
+tests/              integration tests against a real PostgreSQL (site, pages, Digital Assets)
 docs/               PROVENANCE.md
 ```
 
